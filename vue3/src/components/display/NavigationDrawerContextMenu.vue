@@ -17,6 +17,10 @@
             {{$t('Auto_Planner')}}
             <auto-plan-dialog></auto-plan-dialog>
         </v-list-item>
+        <v-list-item prepend-icon="fa-solid fa-wand-magic-sparkles" link>
+            {{$t('Menu_Solver')}}
+            <meal-plan-solver-dialog></meal-plan-solver-dialog>
+        </v-list-item>
         <meal-plan-ical-dialog></meal-plan-ical-dialog>
         <v-list-subheader>{{$t('Settings')}}</v-list-subheader>
         <v-list-item>
@@ -34,6 +38,7 @@ import {getListModels} from "@/types/Models";
 import {useUserPreferenceStore} from "@/stores/UserPreferenceStore";
 import MealPlanDeviceSettings from "@/components/settings/MealPlanDeviceSettings.vue";
 import AutoPlanDialog from "@/components/dialogs/AutoPlanDialog.vue";
+import MealPlanSolverDialog from "@/components/dialogs/MealPlanSolverDialog.vue";
 import MealPlanIcalDialog from "@/components/dialogs/MealPlanIcalDialog.vue";
 
 const route = useRoute()

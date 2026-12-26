@@ -81,6 +81,10 @@ from cookbook.helper.permission_helper import (CustomIsAdmin, CustomIsOwner, Cus
                                                has_group_permission, is_space_owner,
                                                switch_user_active_space, CustomAiProviderPermission, IsCreateDRF, CustomIsOwnerDestroyOnly, CustomIsHousehold,
                                                get_household_user_ids, has_recipe_permission)
+from cookbook.helper.menu_planner import service as menu_planner_service
+from cookbook.helper.menu_planner.backends.base import SolverUnavailable
+from cookbook.helper.menu_planner.contract import ContractError
+from cookbook.helper.menu_planner.schema import MealPlanApplySerializer, MealPlanSolverSerializer
 from cookbook.helper.recipe_search import RecipeSearch
 from cookbook.helper.recipe_url_import import clean_dict, get_from_youtube_scraper, get_images_from_soup
 from cookbook.helper.shopping_helper import RecipeShoppingEditor
@@ -1623,6 +1627,37 @@ class AutoPlanViewSet(LoggingMixin, mixins.CreateModelMixin, viewsets.GenericVie
             return Response(serializer.data)
 
         return Response(serializer.errors, 400)
+
+
+class MealPlanSolverViewSet(LoggingMixin, viewsets.GenericViewSet):
+    serializer_class = MealPlanSolverSerializer
+    permission_classes = [CustomIsOwner & CustomTokenHasReadWriteScope]
+    http_method_names = ['post', 'options']
+
+    @extend_schema(request=MealPlanSolverSerializer, responses={200: OpenApiTypes.OBJECT})
+    def create(self, request):
+        serializer = MealPlanSolverSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = menu_planner_service.plan_menu(request, serializer.validated_data)
+        except menu_planner_service.PlanningError as error:
+            return Response({'error': True, 'msg': error.message}, status=error.http_status)
+        except SolverUnavailable as error:
+            return Response({'error': True, 'msg': str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except ContractError as error:
+            return Response({'error': True, 'msg': error.message}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response(result)
+
+    @extend_schema(request=MealPlanApplySerializer, responses={200: OpenApiTypes.OBJECT})
+    @decorators.action(detail=False, methods=['post'])
+    def apply(self, request):
+        serializer = MealPlanApplySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            created = menu_planner_service.apply_menu(request, serializer.validated_data)
+        except menu_planner_service.PlanningError as error:
+            return Response({'error': True, 'msg': error.message}, status=error.http_status)
+        return Response({'created': created})
 
 
 class MealTypeViewSet(LoggingMixin, viewsets.ModelViewSet, DeleteRelationMixing):

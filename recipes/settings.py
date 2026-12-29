@@ -177,6 +177,11 @@ FDC_API_KEY = os.getenv('FDC_API_KEY', 'DEMO_KEY')
 AI_RATELIMIT = os.getenv('AI_RATELIMIT', '60/hour')
 AI_ALLOWED_URLS = extract_comma_list('AI_ALLOWED_URLS')
 
+# dotted path of the SolverBackend used by the meal plan solver, the endpoint answers 503 when empty
+MEAL_PLANNER_SOLVER_BACKEND = os.getenv('MEAL_PLANNER_SOLVER_BACKEND') or None
+MEAL_PLANNER_SOLVER_JAR = os.getenv('MEAL_PLANNER_SOLVER_JAR') or os.path.join(BASE_DIR, 'solver', 'target', 'menu-solver.jar')
+MEAL_PLANNER_SOLVER_JAVA = os.getenv('MEAL_PLANNER_SOLVER_JAVA') or 'java'
+
 SHARING_ABUSE = extract_bool('SHARING_ABUSE', False)
 SHARING_LIMIT = int(os.getenv('SHARING_LIMIT', 0))
 

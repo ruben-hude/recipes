@@ -73,5 +73,18 @@ jobs:
                   key: |
                       ${{ runner.os }}-${{ matrix.python-version }}-${{ matrix.node-version }}-collectstatic-${{ hashFiles('**/*.css', '**/*.js', 'vue/src/*') }}
 
+            # Meal plan solver, compared with a brute force by the Django tests
+            - name: Set up Java
+              uses: actions/setup-java@v5
+              with:
+                  distribution: temurin
+                  java-version: "21"
+                  cache: maven
+                  cache-dependency-path: solver/pom.xml
+
+            - name: Build and test the meal plan solver
+              working-directory: ./solver
+              run: ./mvnw -B -ntp verify
+
             - name: Django Testing project
               run: pytest --junitxml=junit/test-results-${{ matrix.python-version }}.xml

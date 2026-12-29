@@ -38,4 +38,7 @@ for y in UNINSTALL_INSTALLED_APPS:
 # daemon thread from holding a DB connection that blocks test DB teardown
 DISABLE_EXTERNAL_CONNECTORS = True
 
+# tests choose their solver backend explicitly
+MEAL_PLANNER_SOLVER_BACKEND = None
+
 PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']

@@ -538,6 +538,29 @@ This prevents malicious users from providing a malicious endpoint that might cau
 AI_ALLOWED_URLS=https://my-ai-server.com/api/v1/,https://my-ai-proxy.com/api/v1/
 ```
 
+#### Meal Plan Solver
+
+> default: empty (disabled), enabled in the Docker image
+
+Python path of the solver used to propose meal plans (`POST /api/meal-plan-solver/`). When it is empty, the endpoint
+answers with status 503.
+
+```
+MEAL_PLANNER_SOLVER_BACKEND=cookbook.helper.menu_planner.backends.choco.ChocoBackend
+```
+
+Outside of Docker, this backend needs Java 21 or newer. Build it by running `./mvnw package` in the `solver` directory.
+The following settings are only required if the program or Java are not at their default location.
+
+```
+MEAL_PLANNER_SOLVER_JAR=/path/to/menu-solver.jar # default: solver/target/menu-solver.jar
+MEAL_PLANNER_SOLVER_JAVA=/path/to/java # default: java
+```
+
+Each request starts a Java process limited to 512 MB of heap memory, so at most `GUNICORN_WORKERS` x `GUNICORN_THREADS`
+processes run at the same time. With `GUNICORN_THREADS=1`, gunicorn stops requests that take longer than
+`GUNICORN_TIMEOUT`: keep it above the time limit of the solver (10 seconds by default, 60 at most).
+
 #### FDC Api
 
 The FDC Api is used to automatically load nutrition information from

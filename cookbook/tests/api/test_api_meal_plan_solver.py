@@ -1,5 +1,4 @@
 import datetime
-import itertools
 from datetime import timedelta
 
 import pytest
@@ -8,12 +7,6 @@ from django.urls import reverse
 from django.utils import timezone
 from django_scopes import scopes_disabled
 
-from cookbook.helper.menu_planner.contract import (
-    SCHEMA_VERSION,
-    ContractError,
-    evaluate,
-    verify_solution,
-)
 from cookbook.models import (
     Food,
     Keyword,
@@ -25,46 +18,11 @@ from cookbook.models import (
     Step,
     Unit,
 )
+from cookbook.tests.menu_planner_brute_force import BruteForceBackend
 
 SOLVER_URL = 'api:meal-plan-solver-list'
 APPLY_URL = 'api:meal-plan-solver-apply'
 SOLVER_SERVICE = 'cookbook.helper.menu_planner.service.get_backend'
-
-
-class BruteForceBackend:
-    """Test double for the solver: enumerates free slots and keeps the best verified solution."""
-
-    def solve(self, instance):
-        free = [s for s in instance['slots'] if 'domain' in s]
-        best = None
-        for choice in itertools.product(*(s['domain'] for s in free)):
-            picked = {s['id']: recipe for s, recipe in zip(free, choice)}
-            assignments = [{'slot': s['id'], 'recipe': s['fixed'] if 'fixed' in s else picked[s['id']]}
-                           for s in instance['slots']]
-            evaluation = evaluate(instance, assignments)
-            candidate = {
-                'schema_version': SCHEMA_VERSION, 'request_id': instance['request_id'], 'status': 'OPTIMAL',
-                'assignments': assignments, 'objective': evaluation['objective'],
-                'deviations': evaluation['deviations'],
-                'proven': {'nutrition': True},
-                'stats': _stats(instance),
-            }
-            try:
-                verify_solution(instance, candidate)
-            except ContractError:
-                continue
-            key = evaluation['objective']['nutrition']
-            if best is None or key < best[0]:
-                best = (key, candidate)
-        if best is None:
-            return {'schema_version': SCHEMA_VERSION, 'request_id': instance['request_id'], 'status': 'INFEASIBLE',
-                    'stats': _stats(instance)}
-        return best[1]
-
-
-def _stats(instance):
-    return {'solver': 'brute-force', 'solver_version': '0', 'wall_time_ms': 0, 'solutions_found': 1,
-            'threads': 1, 'seed': instance['limits']['seed']}
 
 
 @pytest.fixture()
@@ -291,6 +249,26 @@ def test_nutrition_range_selects_recipes_by_calories(u1_s1, solver_meal_type, so
     assert [m['recipe_id'] for m in body['meals']] == [solver_recipes[1].id]
     assert body['totals']['days'][0]['values'][str(solver_nutrition.id)] == 400
     assert body['deviations'][0]['under'] == 0 and body['deviations'][0]['over'] == 0
+
+
+def test_nutrition_property_without_category_is_accepted(u1_s1, solver_meal_type, solver_recipes, solver_nutrition,
+                                                         use_backend):
+    with scopes_disabled():
+        PropertyType.objects.filter(id=solver_nutrition.id).update(category=None)
+    payload = _payload(solver_meal_type, days=1, constraints=[
+        {'type': 'nutrition', 'property_type_id': solver_nutrition.id, 'period': 'day', 'min': 350, 'max': 450}])
+    r = u1_s1.post(reverse(SOLVER_URL), payload, content_type='application/json')
+    assert r.status_code == 200
+    assert [m['recipe_id'] for m in r.json()['meals']] == [solver_recipes[1].id]
+
+
+def test_nutrition_property_of_another_space_is_rejected(u1_s1, space_2, solver_meal_type, solver_recipes, use_backend):
+    with scopes_disabled():
+        foreign = PropertyType.objects.create(name='solver foreign', space=space_2)
+    payload = _payload(solver_meal_type, days=1, constraints=[
+        {'type': 'nutrition', 'property_type_id': foreign.id, 'period': 'day', 'min': 1, 'max': None}])
+    r = u1_s1.post(reverse(SOLVER_URL), payload, content_type='application/json')
+    assert r.status_code == 400
 
 
 def test_recipe_without_nutrition_is_excluded_with_warning(u1_s1, space_1, solver_meal_type, solver_recipes,

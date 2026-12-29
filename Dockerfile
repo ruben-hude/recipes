@@ -1,11 +1,20 @@
+# Meal plan solver: the jar runs on every architecture, so it is built once on the native one
+FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-21 AS solver
+WORKDIR /build
+COPY solver/pom.xml ./
+COPY solver/src ./src
+# tests run in the CI
+RUN mvn -B -ntp -DskipTests package
+
 FROM python:3.14-alpine3.24
 
 #Install all dependencies.
-RUN apk add --no-cache postgresql-libs postgresql-client gettext zlib libjpeg libwebp libxml2-dev libxslt-dev openldap git libgcc libstdc++ nginx tini envsubst nodejs npm
+RUN apk add --no-cache postgresql-libs postgresql-client gettext zlib libjpeg libwebp libxml2-dev libxslt-dev openldap git libgcc libstdc++ nginx tini envsubst nodejs npm openjdk21-jre-headless
 
 #Print all logs without buffering it.
 ENV PYTHONUNBUFFERED=1 \
-    DOCKER=true
+    DOCKER=true \
+    MEAL_PLANNER_SOLVER_BACKEND=cookbook.helper.menu_planner.backends.choco.ChocoBackend
 
 #This port will be used by gunicorn.
 EXPOSE 80 8080
@@ -29,6 +38,7 @@ RUN apk add --no-cache --virtual .build-deps gcc musl-dev postgresql-dev zlib-de
 
 #Copy project and execute it.
 COPY . ./
+COPY --from=solver /build/target/menu-solver.jar solver/target/menu-solver.jar
 
 RUN <<EOF
     # delete default nginx config and link it to tandoors config

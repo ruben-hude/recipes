@@ -111,8 +111,8 @@ def plan_menu(request, data, backend=None):
     keyword_ids = {k for c in constraints if 'keywords' in c for k in c['keywords']}
     _require_ids(Keyword.objects.filter(space=space, id__in=keyword_ids), keyword_ids, 'keyword')
     property_ids = {c['property_type_id'] for c in constraints if c['type'] == 'nutrition'}
-    _require_ids(PropertyType.objects.filter(space=space, id__in=property_ids, category=PropertyType.NUTRITION),
-                 property_ids, 'nutrition property')
+    # the category is not checked: the API does not expose it, so it is empty on properties created by users
+    _require_ids(PropertyType.objects.filter(space=space, id__in=property_ids), property_ids, 'property type')
     locked_recipe_ids = {m['recipe_id'] for m in locked}
     _require_ids(Recipe.objects.filter(space=space, id__in=locked_recipe_ids), locked_recipe_ids, 'recipe')
 

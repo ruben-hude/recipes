@@ -32,7 +32,7 @@ The solver is a separate endpoint and dialog.
 
 1. Choose period, meal types and servings.
 2. Add filters (keywords with scope) and nutrition ranges (day or period, soft or hard).
-3. Request a proposal: nothing is written yet.
+3. Request a proposal: nothing is written in the menu yet.
 4. Review the grid: recipes, totals, deviations and warnings. Lock or replace
    individual meals.
 5. Apply: only the generated assignments are persisted, optionally adding recipes to
@@ -95,7 +95,9 @@ ranges, variety/count constraints, stop threshold (`objective.stop_at`), limits
 Solution (summary): status (`OPTIMAL`, `FEASIBLE`, `INFEASIBLE`, `UNKNOWN`, `ERROR`),
 assignments, objective value, deviations, proof flag, optional lower bound or
 explanation, and statistics. A search stopped by the threshold before optimality is proven
-returns `FEASIBLE`.
+returns `FEASIBLE`. The solver will be configured in a way that it sets some variables
+randomly and so that it will usually stops before an optimal solution. This make each run
+give a different solution.
 
 Key principles:
 - Solver-agnostic contract: in-process Python backend or external process/service,
@@ -122,12 +124,55 @@ Proposed Django module layout:
 
 ## Solver choice
 
-Choco-Solver. It offers global constraints for the variety rules, leaves room for more
-complex constraints later, and gives direct control over the search strategy, which the
-random recipe selection relies on. HiGHS was the other candidate: its random seed does not
-guarantee varied menus.
+**Choco-Solver**, compared with HiGHS on the complete model (V1 and every later goal: variable servings, budget, taste,
+shopping list, expiry dates, explanation of infeasible requests). The mathematical comparison is in
+`modele_solveur.typ` and the benchmark in `solver/bench/`.
 
-Search strategy:
+**Expressiveness does not decide.** Every constraint can be written for both solvers. The difference is in the search.
+
+**Setting.** 10 feasible instances of 7 or 14 days, 1 or 3 meals a day, 100 to 2,000 real recipes; stock, expiry dates,
+ratings and cooking history are generated. 10 s, 1 thread. Every menu is checked by code independent of the solvers.
+LNS (large neighbourhood search) frees a few meals of a complete menu, solves them again and keeps improvements.
+
+Stopping at the first menu whose average nutrition deviation is below 1% (3 seeds for V1, 5 for the complete model):
+
+| Search | V1: threshold reached | V1: median time | Complete: threshold reached | Complete: median time | Variety (complete) |
+|---|---|---|---|---|---|
+| Choco, random (current backend) | 2/30 | 4.3 s | 0/50 | - | - |
+| Choco, random + LNS | 21/30 | 1.6 s | 25/50 | 3.0 s | 0.82 |
+| Choco, best of 40 random draws + LNS | 21/30 | 0.8 s | 28/50 | 1.2 s | 0.79 |
+| HiGHS + LNS | 21/30 | 0.3 s | 22/50 | 2.7 s | 0.82 |
+| HiGHS alone | 3/30 | 7.9 s | not measured | - | - |
+
+Variety is the share of recipes that differ between two seeds, on the instances where every seed reached the threshold.
+On V1, HiGHS proved that the 9 runs missed by every LNS cannot reach the threshold: these three instances have one meal
+a day.
+
+Using the full 10 s on the complete model, the median gap to the best menu found by any run is 2% for Choco + LNS, 22% for
+HiGHS + LNS and 310% for random Choco. HiGHS alone finds a menu in 3 runs out of 20.
+
+**Why Choco**
+- best menus on the complete model, and the least affected by the shopping list, which slows HiGHS down the most;
+- infeasible requests detected in about 1 s (3 to 5 s for HiGHS), and explained in about 1 s (2 to 12 s);
+- the random draw of recipes is part of the search, and the backend already exists.
+
+**What speaks for HiGHS**
+- with the 1% threshold the advantage of Choco is small, and on V1 HiGHS + LNS is the fastest;
+- no JVM: `highspy` installs on the Alpine / Python 3.14 image and needs about 100 MB, against 330 MB for Choco;
+- it proves optimality on small instances, and HiGHS + LNS still works with 20,000 recipes and 28 days, where Choco
+  runs out of 1.5 GB of memory. The current limits are 2,000 recipes and 14 days.
+
+**Next step, not implemented:** keep the random search below for the first menu and to prove infeasibility, then
+improve that menu with LNS until the threshold. Random search alone rarely reaches it, even on V1. When the threshold is out of
+reach, LNS converges to nearly the same menu for every seed: another stop rule is needed there, such as a limit on the
+time without improvement.
+
+**Limits of the benchmark.** One laptop, six runs in parallel. The best known menus are not proven optimal. The
+Choco model of the benchmark is not the one of the backend: it has a dedicated propagator for the shopping list.
+MiniZinc is not a shortcut at this size: compiling the model takes up to 28 s, over 60 s for HiGHS, and its results reflect
+the translation as much as the solver. OR-Tools CP-SAT, used as a reference, found a menu on one instance out of 10.
+
+Current search strategy:
 - slot selection: smallest domain first;
 - recipe selection: random value in the domain, using `limits.seed`;
 - stop when the objective is at most `objective.stop_at`, when optimality is proven, or at
@@ -135,4 +180,15 @@ Search strategy:
 
     Search.intVarSearch(new FirstFail(model), new IntDomainRandom(seed), x)
 
-The Choco backend itself is not implemented yet.
+### Implementation
+
+- `solver/`: Java program (Java 21, Maven, Choco 6). It reads an instance on stdin and writes the solution on stdout.
+  Build and test it with `./mvnw verify`.
+- `cookbook/helper/menu_planner/backends/choco.py`: starts one process per request with a minimal environment, a memory
+  limit and a timeout. Enabled by `MEAL_PLANNER_SOLVER_BACKEND` (see the configuration documentation).
+- `max_repeat`, `min_gap` and `count` are supported, fixed slots included.
+- `OPTIMAL` is only returned when the search is complete or the objective is 0. A menu that is good but not proven
+  optimal is the expected result: it is what keeps proposals varied from week to week.
+- `cookbook/tests/other/test_menu_planner_choco.py` compares the backend with a brute force on small random instances.
+  These tests are skipped when the jar is not built, except in the CI.
+- The process is not isolated from the network; it never opens a connection.
